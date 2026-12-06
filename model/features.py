@@ -47,6 +47,22 @@ Build 5 (26 Oct 2026, approved by Rhys):
    same rule build 4 uses for DefCon: start blend over current-club team games,
    attack blend over current-club minutes, minutes-per-start over current-club
    starts. A mover with no current-club matches keeps the prior.
+
+Build 6 (3 Dec 2026, approved by Rhys: "the start formula needs to be based on
+this season"):
+
+10. START RECENCY. The season blend (item 1) ignored order: a 13/13 starter with a
+   weak 2025/26 prior sat at 0.89, and a regular benched twice in a row stayed at
+   0.92. Now p_rec = (START_REC_K * season blend + sum w*start) / (START_REC_K +
+   sum w), weights halving every START_HL = 1 match, current-club finished
+   fixtures from element_summaries.json. Horizon week k uses season blend +
+   START_REC_LAMBDA[k] * (p_rec - season blend): 1.0, 0.6, 0.4, 0.4, 0.4, then 0.3.
+   Fitted, not chosen (in-sample, 276 players): one-step Brier 0.1605 -> 0.1362,
+   week+1 0.1762 -> 0.1669, weeks +2 to +4 about 2% better. A pure this-season
+   rate with no 2025/26 prior was WORSE than the old blend beyond week +1, so the
+   prior stays in the season blend; recency carries the near weeks. Empirical
+   check among regulars: benched last match, 48% start next (n 108); benched last
+   two, 36% (n 22). Players outside element_summaries.json keep the season blend.
 """
 
 import json
@@ -245,6 +261,13 @@ PHASE_ON_PRIOR_SHARE = True
 DC_K = 5.0
 # Build 5 (26 Oct 2026): in-season movers blend on current-club 2026/27 data only.
 MOVER_CURRENT_CLUB = True
+# Build 6 (3 Dec 2026, approved by Rhys): recency term on p(start), fitted on
+# 2026/27 one-step and k-step-ahead Brier (276 players, 2,721 targets).
+START_RECENCY = True
+START_HL = 1.0        # half-life, in team matches, of the recency weights
+START_REC_K = 1.0     # pseudo-weight of the season blend inside the recency estimate
+# Share of (recency - season blend) kept in horizon week k; beyond the table 0.3.
+START_REC_LAMBDA = {0: 1.0, 1: 0.6, 2: 0.4, 3: 0.4, 4: 0.4}
 
 _MONTHS = {m: i for i, m in enumerate(
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
@@ -358,6 +381,45 @@ def defcon_hits_2627(p):
             hits += int((h.get("defensive_contribution") or 0) >= thr[pos[pid]])
         out[pid] = (hits, starts)
     hs = p["id"].map(lambda i: out.get(i, (0, 0)))
+    return (pd.Series([x[0] for x in hs], index=p.index, dtype=float),
+            pd.Series([x[1] for x in hs], index=p.index, dtype=float))
+
+
+def recent_starts_2627(p):
+    """Recency-weighted 2026/27 starts at the player's CURRENT club (build 6).
+
+    From element_summaries.json, finished fixtures only (a scoreline exists), most
+    recent match weight 1, halving every START_HL matches. Returns (sum w*start,
+    sum w) per row in p; players not in the file get (0, 0), which leaves the
+    season blend untouched.
+    """
+    try:
+        es = json.load(open(D / "element_summaries.json"))
+        fxl = json.load(open(D / "fixtures.json"))
+        fxl = fxl if isinstance(fxl, list) else fxl.get("fixtures", [])
+        fx = {f["id"]: f for f in fxl if f.get("team_h_score") is not None}
+    except FileNotFoundError:
+        es, fx = {}, {}
+    team = dict(zip(p["id"], p["team"]))
+    out = {}
+    for pid, v in es.items():
+        pid = int(pid)
+        if pid not in team:
+            continue
+        rows = []
+        for h in v.get("history", []):
+            f = fx.get(h.get("fixture"))
+            if not f:
+                continue
+            own = f["team_h"] if h["was_home"] else f["team_a"]
+            if own != team[pid]:
+                continue
+            rows.append((h.get("kickoff_time") or "", int(h.get("starts") or 0)))
+        rows.sort()
+        n = len(rows)
+        w = [0.5 ** ((n - 1 - i) / START_HL) for i in range(n)]
+        out[pid] = (sum(wi * r[1] for wi, r in zip(w, rows)), sum(w))
+    hs = p["id"].map(lambda i: out.get(i, (0.0, 0.0)))
     return (pd.Series([x[0] for x in hs], index=p.index, dtype=float),
             pd.Series([x[1] for x in hs], index=p.index, dtype=float))
 
@@ -540,6 +602,16 @@ def build(horizon_start=1, horizon=8, mover_blend=None, attack_m0=None, start_al
     # fixture in the loop below (see fixture_avail), so a one-week knock no longer
     # docks all eight horizon gameweeks. p_start / xmins here are the first-week view.
     p["p_start_fit"] = (post if MOVER_CURRENT_CLUB else prior.where(ism, post)).clip(0, 0.97)
+    # RECENCY (build 6). Shrink a recency-weighted start share toward the season
+    # blend; the horizon loop keeps START_REC_LAMBDA[k] of the gap in week k.
+    p["p_start_season"] = p["p_start_fit"]
+    if START_RECENCY:
+        rws, rw = recent_starts_2627(p)
+        rec = (START_REC_K * p["p_start_season"] + rws) / (START_REC_K + rw)
+        p["p_start_rec"] = rec.clip(0, 0.97)
+        p["p_start_fit"] = p["p_start_rec"]
+    else:
+        p["p_start_rec"] = p["p_start_season"]
 
     # MINUTES BLEND (active from MINS_BLEND_FROM_GW). mins_if_start was a pure
     # 2025/26 average; blend in 2026/27 minutes per start, shrunk by starts made.
@@ -613,7 +685,10 @@ def build(horizon_start=1, horizon=8, mover_blend=None, attack_m0=None, start_al
 
             # Availability for THIS fixture, not the whole horizon.
             a_g = fixture_avail(pl, int(f["event"]) - horizon_start, f["kickoff_time"])
-            p_start_g = pl["p_start_fit"] * a_g
+            k_wk = int(f["event"]) - horizon_start
+            lam = START_REC_LAMBDA.get(k_wk, 0.3) if START_RECENCY else 0.0
+            ps_fit = pl["p_start_season"] + lam * (pl["p_start_rec"] - pl["p_start_season"])
+            p_start_g = min(0.97, max(0.0, ps_fit)) * a_g
             p_cameo_g = min(0.5, max(0.0, (1 - p_start_g) * 0.30 * a_g))
             xmins_g = p_start_g * pl["mins_if_start"] + p_cameo_g * 22
 

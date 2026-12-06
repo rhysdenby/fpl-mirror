@@ -6,7 +6,7 @@
     "club": "ARS",
     "xi": true,
     "c": false,
-    "v": true,
+    "v": false,
     "buy": 8.0
   },
   {
@@ -64,7 +64,7 @@
     "name": "De Cuyper",
     "pos": "DEF",
     "club": "BHA",
-    "xi": false,
+    "xi": true,
     "c": false,
     "v": false,
     "buy": 5.5
@@ -84,7 +84,7 @@
     "name": "Richards",
     "pos": "DEF",
     "club": "CRY",
-    "xi": true,
+    "xi": false,
     "c": false,
     "v": false,
     "buy": 4.9
@@ -104,9 +104,9 @@
     "name": "Calvert-Lewin",
     "pos": "FWD",
     "club": "LEE",
-    "xi": false,
+    "xi": true,
     "c": false,
-    "v": false,
+    "v": true,
     "buy": 6.0
   },
   {
@@ -120,33 +120,33 @@
     "buy": 15.5
   },
   {
-    "id": 427,
-    "name": "Mbeumo",
+    "id": 453,
+    "name": "Barnes",
     "pos": "MID",
-    "club": "MUN",
+    "club": "NEW",
     "xi": true,
     "c": false,
     "v": false,
-    "buy": 7.9
+    "buy": 6.2
+  },
+  {
+    "id": 480,
+    "name": "Gibbs-White",
+    "pos": "MID",
+    "club": "NFO",
+    "xi": true,
+    "c": false,
+    "v": false,
+    "buy": 7.8
   },
   {
     "id": 481,
     "name": "Anderson",
     "pos": "MID",
     "club": "MCI",
-    "xi": true,
+    "xi": false,
     "c": false,
     "v": false,
     "buy": 6.5
-  },
-  {
-    "id": 542,
-    "name": "E.Le Fée",
-    "pos": "MID",
-    "club": "SUN",
-    "xi": true,
-    "c": false,
-    "v": false,
-    "buy": 5.7
   }
 ]
