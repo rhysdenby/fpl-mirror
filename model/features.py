@@ -64,7 +64,7 @@ this season"):
    check among regulars: benched last match, 48% start next (n 108); benched last
    two, 36% (n 22). Players outside element_summaries.json keep the season blend.
 
-Build 7 (proposed 19 Dec 2026, NOT approved):
+Build 7 (19 Dec 2026, approved by Rhys):
 
 11. BONUS BLEND. bonus_90 was pure 2025/26 with the BONUS_CONFIDENCE haircut, so a
    player's 2026/27 bonus never reached his projection (Wirtz: 0.87 bonus/90 this
@@ -280,7 +280,7 @@ START_HL = 1.0        # half-life, in team matches, of the recency weights
 START_REC_K = 1.0     # pseudo-weight of the season blend inside the recency estimate
 # Share of (recency - season blend) kept in horizon week k; beyond the table 0.3.
 START_REC_LAMBDA = {0: 1.0, 1: 0.6, 2: 0.4, 3: 0.4, 4: 0.4}
-# Build 7 (proposed): pseudo-minutes of 2025/26 prior in the bonus blend.
+# Build 7 (19 Dec 2026, approved by Rhys): pseudo-minutes of 2025/26 prior in the bonus blend.
 BONUS_M0 = 1080.0
 
 _MONTHS = {m: i for i, m in enumerate(
