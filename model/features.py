@@ -63,6 +63,18 @@ this season"):
    prior stays in the season blend; recency carries the near weeks. Empirical
    check among regulars: benched last match, 48% start next (n 108); benched last
    two, 36% (n 22). Players outside element_summaries.json keep the season blend.
+
+Build 7 (proposed 19 Dec 2026, NOT approved):
+
+11. BONUS BLEND. bonus_90 was pure 2025/26 with the BONUS_CONFIDENCE haircut, so a
+   player's 2026/27 bonus never reached his projection (Wirtz: 0.87 bonus/90 this
+   season, modelled 0.51). It now blends like the attack rate, weight
+   minutes / (minutes + BONUS_M0), with the haircut and position tilt applied to the
+   prior share only. Movers blend on current-club bonus (build 5 rule). Walk-forward
+   GW4-15, 2,535 player-GWs: bonus error (minutes-conditioned) -0.0105 +/- 0.005,
+   better in GW4-9 and GW10-15; total xP MSE -0.025 +/- 0.016. ATTACK_M0 left at 540:
+   lower values cut total MSE only by lifting the level, and make the per-minute
+   attacking rate slightly worse (see claude/16-build7-prior-weight.md).
 """
 
 import json
@@ -268,6 +280,8 @@ START_HL = 1.0        # half-life, in team matches, of the recency weights
 START_REC_K = 1.0     # pseudo-weight of the season blend inside the recency estimate
 # Share of (recency - season blend) kept in horizon week k; beyond the table 0.3.
 START_REC_LAMBDA = {0: 1.0, 1: 0.6, 2: 0.4, 3: 0.4, 4: 0.4}
+# Build 7 (proposed): pseudo-minutes of 2025/26 prior in the bonus blend.
+BONUS_M0 = 1080.0
 
 _MONTHS = {m: i for i, m in enumerate(
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
@@ -432,7 +446,8 @@ def current_club_2627(p):
     minutes per start, xG, xA, goals and assists. Missing players get zeros,
     which leaves the prior untouched.
     """
-    cols = ["cc_games", "cc_starts", "cc_mins", "cc_mps", "cc_xg", "cc_xa", "cc_goals", "cc_assists"]
+    cols = ["cc_games", "cc_starts", "cc_mins", "cc_mps", "cc_xg", "cc_xa", "cc_goals", "cc_assists",
+            "cc_bonus"]
     try:
         es = json.load(open(D / "element_summaries.json"))
         fx = {f["id"]: f for f in json.load(open(D / "fixtures.json"))}
@@ -460,6 +475,7 @@ def current_club_2627(p):
             r["cc_xa"] += float(h.get("expected_assists") or 0)
             r["cc_goals"] += float(h.get("goals_scored") or 0)
             r["cc_assists"] += float(h.get("assists") or 0)
+            r["cc_bonus"] += float(h.get("bonus") or 0)
             if h.get("starts") == 1:
                 r["cc_starts"] += 1
                 smins += m
@@ -654,6 +670,13 @@ def build(horizon_start=1, horizon=8, mover_blend=None, attack_m0=None, start_al
     else:
         w = (mins26 / (mins26 + attack_m0)).where(~ism, 0.0) if attack_m0 > 0 else mins26 * 0.0
     p["attack_w"] = w
+    # BONUS BLEND (build 7). Same minutes base as the attack blend (current club for
+    # movers), its own prior weight. The BPS haircut and tilt stay on the prior share.
+    bonus26 = pd.to_numeric(p["bonus"], errors="coerce").fillna(0)
+    if MOVER_CURRENT_CLUB:
+        bonus26 = bonus26.where(~ism, cc["cc_bonus"])
+    p["bonus_w"] = mins26 / (mins26 + BONUS_M0) if BONUS_M0 > 0 else mins26 * 0.0 + 1.0
+    p["bonus_90_cur"] = bonus26 / m90_26
     for c in ["g_90", "a_90"]:
         p[c + "_prior"] = p[c] * p["club_move_mult"]
         p[c] = (1 - w) * p[c + "_prior"] + w * cur[c]
@@ -705,7 +728,8 @@ def build(horizon_start=1, horizon=8, mover_blend=None, attack_m0=None, start_al
             xp_conc = -(xgc * m90 / 2.0) if pos in ("GK", "DEF") else 0.0
             xp_saves = (pl["saves_90"] * m90 / 3.0) if pos == "GK" else 0.0
             xp_defcon = pl["dc_hit"] * p_start_g * 2.0
-            xp_bonus = pl["bonus_90"] * m90 * BONUS_CONFIDENCE * BONUS_POS_TILT[pos]
+            xp_bonus = ((1 - pl["bonus_w"]) * pl["bonus_90"] * BONUS_CONFIDENCE * BONUS_POS_TILT[pos]
+                        + pl["bonus_w"] * pl["bonus_90_cur"]) * m90
             xp_cards = -pl["yellows_90"] * m90
 
             rows.append({
